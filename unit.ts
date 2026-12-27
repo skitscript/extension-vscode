@@ -229,6 +229,15 @@ describe('on activation', () => {
           createDiagnosticCollection
         },
         workspace: {
+          onDidOpenTextDocument (
+            callback: (document: vscode.TextDocument) => void
+          ) {
+            return {
+              mockedOnDidOpenTextDocument: {
+                callback
+              }
+            }
+          },
           onDidChangeTextDocument (
             callback: (textEditor: vscode.TextEditor) => void
           ) {
@@ -393,6 +402,7 @@ describe('on activation', () => {
     (_, context) => {
       expect(context.subscriptions).toEqual([
         new Disposable([
+          jasmine.anything() as unknown as { dispose: () => unknown },
           jasmine.anything() as unknown as { dispose: () => unknown },
           jasmine.anything() as unknown as { dispose: () => unknown },
           jasmine.anything() as unknown as { dispose: () => unknown },
@@ -2483,23 +2493,54 @@ Location: Example Background.
     }
   )
 
+  const emitDocumentEvent = (
+    context: vscode.ExtensionContext,
+    event: 'mockedOnDidOpenTextDocument' | 'mockedOnDidCloseTextDocument',
+    document: vscode.TextDocument
+  ): void => {
+    const disposable = context.subscriptions[0] as unknown as {
+      readonly mockedDisposableOf: ReadonlyArray<Partial<Record<typeof event, {
+        callback: (document: vscode.TextDocument) => void
+      }>>>
+    }
+
+    for (const item of disposable.mockedDisposableOf) {
+      item[event]?.callback(document)
+    }
+  }
+
+  for (const text of ['Jump to undefined.', '~ Example ~']) {
+    scenario(
+      `restores diagnostics for "${text}" after switching language mode back`,
+      () => ({
+        document: createTextDocument(text, 'skitscript')
+      } as unknown as vscode.TextEditor),
+      (diagnosticCollection, context) => {
+        const script = createTextDocument(text, 'skitscript')
+        const plain = createTextDocument(text, 'plaintext')
+        const { set, delete: remove } = diagnosticCollection
+        expect(set).toHaveBeenCalledWith(script.uri, jasmine.arrayContaining([jasmine.any(Diagnostic)]))
+
+        emitDocumentEvent(context, 'mockedOnDidCloseTextDocument', script)
+        emitDocumentEvent(context, 'mockedOnDidOpenTextDocument', plain)
+        expect(remove).toHaveBeenCalledWith(script.uri)
+        expect(set).toHaveBeenCalledTimes(1)
+
+        emitDocumentEvent(context, 'mockedOnDidCloseTextDocument', plain)
+        emitDocumentEvent(context, 'mockedOnDidOpenTextDocument', script)
+        expect(set).toHaveBeenCalledTimes(2)
+        expect(set.calls.mostRecent().args).toEqual(set.calls.first().args)
+      }
+    )
+  }
+
   scenario(
     'text document closed',
     () => undefined,
     (diagnosticCollection, context) => {
-      const onDidCloseTextDocument = (
-        context.subscriptions[0] as unknown as {
-          readonly mockedDisposableOf: ReadonlyArray<Record<string, unknown>>
-        }
-      ).mockedDisposableOf.find(
-        (item) => 'mockedOnDidCloseTextDocument' in item
-      ) as {
-        readonly mockedOnDidCloseTextDocument: {
-          callback: (textEditor: vscode.TextDocument) => void
-        }
-      }
-
-      onDidCloseTextDocument.mockedOnDidCloseTextDocument.callback(
+      emitDocumentEvent(
+        context,
+        'mockedOnDidCloseTextDocument',
         createTextDocument('Example Text', 'skitscript')
       )
 

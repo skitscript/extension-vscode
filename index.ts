@@ -521,6 +521,7 @@ export function activate (context: ExtensionContext): void {
         definitionProvider
       ),
       diagnosticCollection,
+      vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
       vscode.workspace.onDidChangeTextDocument((e: TextDocumentChangeEvent) => {
         refreshDiagnostics(e.document)
       }),
